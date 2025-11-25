@@ -37,7 +37,7 @@ class PlotGenerator:
     def __init__(self, data_manager):
         self.dm = data_manager
 
-    def create_continuous_viewer(self, channel_idx, window_start, window_length):
+    def create_continuous_viewer(self, channel_idx, window_start, window_length,sampling_rate):
         """Create continuous-time signal viewer with viewport control."""
 
         # Calculate sample indices
@@ -54,6 +54,10 @@ class PlotGenerator:
         # Get signal for selected channel
         signal = self.dm.temp_signals[channel_idx, start_sample:end_sample]
         time_axis = self.dm.time_axis[start_sample:end_sample]
+        if sampling_rate != 256:
+            sampling_factor = 256 // sampling_rate
+            signal = signal[::sampling_factor]
+            time_axis = time_axis[::sampling_factor]
         theta = np.linspace(0, 360, len(signal))
         
         fig = make_subplots(
@@ -105,7 +109,7 @@ class PlotGenerator:
         """Create amplitude-time and polar plots for a specific segment."""
 
         if segment_idx >= len(self.dm.segments):
-            return go.Figure(), go.Figure()
+            return go.Figure(), go.Figure() #Empty figures
 
         segment = self.dm.segments[segment_idx]
         prediction = self.dm.segment_predictions[segment_idx]
@@ -237,53 +241,104 @@ class PlotGenerator:
 
         return fig
     
-    def create_xor_graph(self, channel_idx, chunk_width,Time,threshold):
-        """Create XOR graph with overlapping chunks."""
+    def create_continuous_xor_graph(self, channel_idx, current_segment_idx, threshold):
+        """Create continuous XOR graph showing XOR between consecutive segments or first segment."""
         
-        chunk_samples = int(chunk_width * self.dm.original_sfreq)
-        Window_size = int(Time * self.dm.original_sfreq)
-        n_sample = self.dm.temp_signals[channel_idx,:Window_size]
-        n_chunks = n_sample.shape[0] // chunk_samples
-        
-        fig = go.Figure()
-        
-        # Initialize with first chunk
-        accumulated = n_sample[:chunk_samples]
-        time_axis = np.linspace(0, Time)
-        
-        # XOR with subsequent chunks
-        for i in range(0, min(n_chunks, 5)):  # Limit to 5 chunks for visibility
-            start_idx = i * chunk_samples
-            end_idx = start_idx + chunk_samples
+        # If at segment 0, show the first segment as a line plot
+        if current_segment_idx == 0:
+            segment = self.dm.segments[0]
+            signal = segment['data'][channel_idx, :]
             
-            if end_idx > n_sample.shape[0]:
-                break
+            # Create time axis starting from segment's actual start time
+            time_axis = np.linspace(
+                segment['start_time'], 
+                segment['end_time'], 
+                len(signal)
+            )
             
-            chunk = n_sample[start_idx:end_idx]
-            
-            # Simple XOR-like operation: difference between chunks
-            xor_result = np.abs(chunk - accumulated)
-            accumulated = chunk.copy()
-            
-            threshold = threshold
-            xor_result = xor_result[xor_result >= threshold]
+            fig = go.Figure()
             
             fig.add_trace(go.Scatter(
                 x=time_axis,
-                y=xor_result,
-                mode='markers',
-                name=f'XOR Chunk {i}',
-                marker=dict(size=4, opacity=0.7),
-                showlegend=True
+                y=signal,
+                mode='lines',
+                name=f'Segment 0 - {CH_LABELS[channel_idx]}',
+                line=dict(width=1.5, color='blue'),
+                hovertemplate='Time: %{x:.3f}s<br>Amplitude: %{y:.2f}µV<extra></extra>'
             ))
+            
+            fig.update_layout(
+                title={
+                    'text': f"Initial Segment - Channel: {CH_LABELS[channel_idx]}<br>" +
+                            f"<sub>Segment 0 | Time: {segment['start_time']:.1f}s - {segment['end_time']:.1f}s</sub>"
+                },
+                xaxis_title="Time (s)",
+                yaxis_title="Amplitude (µV)",
+                height=500,
+                template="plotly_white",
+                showlegend=True,
+                hovermode='closest'
+            )
+            
+            return fig
+        
+        # If playing, show XOR between previous and current segment
+        # Ensure we have valid segment indices
+        prev_segment_idx = current_segment_idx - 1
+        
+        if current_segment_idx >= self.dm.n_segments:
+            current_segment_idx = self.dm.n_segments - 1
+            prev_segment_idx = current_segment_idx - 1
+        
+        if prev_segment_idx < 0:
+            prev_segment_idx = 0
+        
+        # Get the two consecutive segments
+        segment_prev = self.dm.segments[prev_segment_idx]
+        segment_current = self.dm.segments[current_segment_idx]
+        
+        # Extract signal data for the selected channel
+        signal_prev = segment_prev['data'][channel_idx, :]
+        signal_current = segment_current['data'][channel_idx, :]
+        
+        # Calculate XOR-like operation (absolute difference)
+        xor_result = np.abs(signal_prev - signal_current)
+        
+        # Apply threshold filter
+        filtered_indices = xor_result >= threshold
+        xor_filtered = xor_result[filtered_indices]
+        
+        # Create time axis for the current segment (use current segment's time range)
+        time_axis = np.linspace(
+            segment_current['start_time'], 
+            segment_current['end_time'], 
+            SEGMENT_SIZE
+        )
+        time_filtered = time_axis[filtered_indices]
+        
+        # Create figure
+        fig = go.Figure()
+        
+        fig.add_trace(go.Scatter(
+            x=time_filtered,
+            y=xor_filtered,
+            mode='markers',
+            name=f'XOR: Seg {prev_segment_idx} ⊕ Seg {current_segment_idx}',
+            hovertemplate='Time: %{x:.3f}s<br>XOR Amplitude: %{y:.2f}µV<extra></extra>'
+        ))
         
         fig.update_layout(
-            title=f"XOR Graph - Channel: {CH_LABELS[channel_idx]} (Chunk width: {chunk_width}s)",
-            xaxis_title="Time within chunk (s)",
-            yaxis_title="XOR Amplitude (μV)",
+            title={
+                'text': f"Continuous XOR Graph - Channel: {CH_LABELS[channel_idx]}<br>" +
+                        f"<sub>Segment {prev_segment_idx} ⊕ Segment {current_segment_idx} | " +
+                        f"Time: {segment_current['start_time']:.1f}s - {segment_current['end_time']:.1f}s | "
+            },
+            xaxis_title="Time (s)",
+            yaxis_title="XOR Amplitude (µV)",
             height=500,
             template="plotly_white",
-            showlegend=True
+            showlegend=True,
+            hovermode='closest'
         )
         
         return fig

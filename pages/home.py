@@ -62,6 +62,18 @@ viewer_cards = [
         "color": "warning",
         "gradient": "linear-gradient(135deg, #fa709a 0%, #fee140 100%)",
         "available": True
+    },
+    {
+        "title": "Speech",
+        "description": "",
+        "icon": "",
+        "features": [
+            "",
+        ],
+        "href": "/Human-Speech",
+        "color": "warning",
+        "gradient": "linear-gradient(135deg, #fa709a 0%, #fee140 100%)",
+        "available": True
     }
 ]
 

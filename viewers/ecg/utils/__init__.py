@@ -17,7 +17,7 @@ from .visualization import (
     create_phase_space_plot_with_colormap,
     create_polar_time_domain_plot
 )
-
+from .visualization_xor_continuous import create_xor_continuous_plot
 __all__ = [
     'get_heartbeat_info',
     # 'compute_recurrence_matrix',
@@ -30,5 +30,6 @@ __all__ = [
     'create_xor_chunks_plot',
     'create_polar_new_plot',
     'create_phase_space_plot_with_colormap',
-    'create_polar_time_domain_plot'
+    'create_polar_time_domain_plot',
+    'create_xor_continuous_plot'
 ]

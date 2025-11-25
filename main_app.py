@@ -1,5 +1,3 @@
-import os
-
 import dash
 from dash import dcc, html, Input, Output
 import dash_bootstrap_components as dbc
@@ -20,7 +18,7 @@ server = app.server
 # Import page layouts
 from pages import home
 
-# Import ECG components and register callbacks
+# Import components and register callbacks
 from viewers.ecg.data.loader import ECGDataLoader
 from viewers.ecg.models.predictor import ECGPredictor
 from viewers.ecg.callbacks import register_all_callbacks
@@ -32,10 +30,13 @@ from viewers.EEG.layout import app_layout
 from viewers.doppler.layout import create_main_layout
 from viewers.doppler.callbacks import doppler_callbacks
 
-from viewers.SAR_Drone.callbacks import register_SAR_drone_callback
+# from viewers.SAR_Drone.callbacks import register_SAR_drone_callback
 from viewers.SAR_Drone.layout import SAR_app_layout
 
-# Initialize ECG components
+from viewers.Human_Speech.callback import register_all_callback_human
+from viewers.Human_Speech.layout import app_layout_2
+
+# Initialize components
 ecg_data_loader = ECGDataLoader()
 ecg_predictor = ECGPredictor()
 
@@ -57,6 +58,7 @@ def create_navbar(active_page=None):
         {"label": "EEG Viewer", "icon": "bi-brain", "href": "/EEG-viewer", "id": "eeg"},
         {"label": "Doppler Viewer", "icon": "bi-activity", "href": "/doppler-viewer", "id": "doppler"},
         {"label": "SAR Drone", "icon": "bi-geo-alt-fill", "href": "/SAR-Drone", "id": "sar"},
+        {"label": "Human Speech", "icon": "bi-person", "href": "/Human-Speech", "id": "human"},
     ]
 
     nav_links = []
@@ -143,6 +145,12 @@ sar_drone_layout = html.Div([
     ], fluid=True)
 ])
 
+human_speech_layout = html.Div([
+    dbc.Container([
+        app_layout_2()
+    ], fluid=True)
+])
+
 # Main layout with URL routing and persistent navbar
 app.layout = html.Div([
     dcc.Location(id='url', refresh=False),
@@ -175,6 +183,8 @@ def display_page(pathname):
         return create_navbar('doppler'), doppler_layout
     elif pathname == '/SAR-Drone':
         return create_navbar('sar'), sar_drone_layout
+    elif pathname == '/Human-Speech':
+        return create_navbar('human'), human_speech_layout
     elif pathname == '/' or pathname is None:
         return create_navbar('home'), home.layout
     else:
@@ -198,8 +208,9 @@ def display_page(pathname):
 register_all_callbacks(app, ecg_data_loader, ecg_predictor)
 register_all_callback_eeg(app)
 doppler_callbacks(app)
-register_SAR_drone_callback(app)
+# register_SAR_drone_callback(app)
+register_all_callback_human(app)
 
 if __name__ == '__main__':
-    port = int(os.environ.get("PORT", 8080))  # Render provides PORT env var
-    app.run(host="0.0.0.0", port=port, debug=False)
+    app.run(debug=False, port=8050)
+

@@ -12,7 +12,7 @@ from werkzeug.utils import secure_filename
 import plotly.graph_objs as go
 import math
 import time
-from viewers.doppler.layout.doppler_layout import*
+from viewers.doppler.layout.doppler_layout import *
 
 
 # =============================================================================
@@ -98,13 +98,10 @@ def generate_doppler_audio(source_freq, speed_ms, lateral_offset, sample_rate=44
         distance_profile[i] = r
         
         # Calculate stereo panning based on car position
-        # When car is at START_X (left), pan = -1
-        # When car is at OBSERVER_X (center), pan = 0
-        # When car is at END_X (right), pan = +1
         pan_profile[i] = (car_x - OBSERVER_X) / (TOTAL_DISTANCE / 2)
         pan_profile[i] = np.clip(pan_profile[i], -1, 1)
     
-    # Normalize distance for amplitude calculation (closer = louder)
+    # Normalize distance for amplitude calculation
     min_distance = np.min(distance_profile)
     max_distance = np.max(distance_profile)
     
@@ -113,25 +110,17 @@ def generate_doppler_audio(source_freq, speed_ms, lateral_offset, sample_rate=44
     audio_mono = np.zeros(num_samples)
     
     for i in range(num_samples):
-        # Current instantaneous frequency
         inst_freq = freq_profile[i]
-        
-        # Generate sample
         audio_mono[i] = np.sin(phase)
-        
-        # Update phase for next sample
         phase += 2 * np.pi * inst_freq / sample_rate
-        
-        # Keep phase in reasonable range to prevent numerical issues
         if phase > 2 * np.pi * 1000:
             phase = phase % (2 * np.pi)
     
-    # Apply distance-based amplitude envelope (inverse square law simplified)
+    # Apply distance-based amplitude envelope
     amplitude_profile = np.zeros(num_samples)
     for i in range(num_samples):
-        # Normalize distance to 0-1 range, then invert for amplitude
         norm_dist = (distance_profile[i] - min_distance) / max(max_distance - min_distance, 1)
-        amplitude_profile[i] = 1.0 - 0.6 * norm_dist  # Reduce amplitude by up to 60% at max distance
+        amplitude_profile[i] = 1.0 - 0.6 * norm_dist
     
     audio_mono = audio_mono * amplitude_profile
     
@@ -139,18 +128,13 @@ def generate_doppler_audio(source_freq, speed_ms, lateral_offset, sample_rate=44
     audio_stereo = np.zeros((num_samples, 2))
     
     for i in range(num_samples):
-        pan = pan_profile[i]  # -1 to +1
-        
-        # Equal power panning law
-        # pan = -1: full left (L=1, R=0)
-        # pan = 0: center (L=0.707, R=0.707)
-        # pan = +1: full right (L=0, R=1)
-        pan_angle = (pan + 1) * np.pi / 4  # Convert to 0 to pi/2
+        pan = pan_profile[i]
+        pan_angle = (pan + 1) * np.pi / 4
         left_gain = np.cos(pan_angle)
         right_gain = np.sin(pan_angle)
         
-        audio_stereo[i, 0] = audio_mono[i] * left_gain   # Left channel
-        audio_stereo[i, 1] = audio_mono[i] * right_gain  # Right channel
+        audio_stereo[i, 0] = audio_mono[i] * left_gain
+        audio_stereo[i, 1] = audio_mono[i] * right_gain
     
     # Normalize audio to prevent clipping
     max_val = np.max(np.abs(audio_stereo))
@@ -170,6 +154,54 @@ def audio_array_to_base64(audio_data, sample_rate=44100):
     buffer.seek(0)
     audio_base64 = base64.b64encode(buffer.read()).decode()
     return f"data:audio/wav;base64,{audio_base64}"
+
+
+# =============================================================================
+# DOWNSAMPLING FUNCTIONS (DECIMATION FOR ALIASING)
+# =============================================================================
+
+def downsample_audio_decimation(audio_data, original_sample_rate, target_sample_rate):
+    """
+    Downsample audio using simple decimation (no anti-aliasing filter).
+    This creates realistic aliasing artifacts for educational purposes.
+    
+    Parameters:
+    - audio_data: numpy array of audio samples
+    - original_sample_rate: original sample rate in Hz
+    - target_sample_rate: target sample rate in Hz (absolute value)
+    
+    Returns:
+    - downsampled_audio: decimated audio array
+    - new_sample_rate: new sample rate after decimation
+    """
+    if target_sample_rate >= original_sample_rate:
+        return audio_data, original_sample_rate
+    
+    # Calculate decimation factor (must be integer)
+    decimation_factor = int(original_sample_rate / target_sample_rate)
+    if decimation_factor < 1:
+        decimation_factor = 1
+    
+    # Handle stereo vs mono - simple decimation (take every Nth sample)
+    if len(audio_data.shape) > 1:
+        # Stereo: decimate both channels
+        downsampled_audio = audio_data[::decimation_factor, :]
+    else:
+        # Mono: decimate single channel
+        downsampled_audio = audio_data[::decimation_factor]
+    
+    # Calculate new sample rate
+    new_sample_rate = original_sample_rate // decimation_factor
+    
+    # Ensure output is int16 (same as input should be)
+    if downsampled_audio.dtype != np.int16:
+        # If it's float, convert properly
+        if downsampled_audio.dtype in [np.float32, np.float64]:
+            downsampled_audio = (downsampled_audio * 32767).astype(np.int16)
+        else:
+            downsampled_audio = downsampled_audio.astype(np.int16)
+    
+    return downsampled_audio, new_sample_rate
 
 
 # =============================================================================
@@ -289,7 +321,7 @@ def compute_observed_freq(source_f, speed_ms, car_x, observer_x, lateral):
     # Calculate radial velocity component
     v_radial = 0 if r == 0 else speed_ms * (dx / r)
     
-    # Doppler formula: f_obs = f_source * (c / (c - v_radial))
+    # Doppler formula
     denom = SOUND_SPEED - v_radial
     if abs(denom) < 1e-9:
         denom = math.copysign(1e-9, denom)
@@ -331,7 +363,7 @@ def compute_source_frequency(filename, freq_at_max_amp):
     predicted_speed_kmh = speed_est[19][gt_index]
     predicted_speed_ms = predicted_speed_kmh / 3.6
     
-    # Doppler formula: f_source = f_observed * (c - v) / c
+    # Doppler formula
     source_freq = freq_at_max_amp * (SOUND_SPEED - predicted_speed_ms) / SOUND_SPEED
     
     return (
@@ -376,7 +408,6 @@ def handle_start_stop(anim_state, speed_val, speed_unit, speed_ms,
     }
     
     if anim_state == 'stopped':
-        # Start animation
         ts = time.time()
         car_x0 = START_X
         f0, _, _ = compute_observed_freq(source_f, speed_ms, car_x0, OBSERVER_X, lateral)
@@ -394,7 +425,6 @@ def handle_start_stop(anim_state, speed_val, speed_unit, speed_ms,
             style
         )
     else:
-        # Stop animation
         return (
             True,
             'stopped',
@@ -409,17 +439,14 @@ def handle_start_stop(anim_state, speed_val, speed_unit, speed_ms,
 
 def handle_animation_step(start_ts, n_intervals, speed_ms, source_f, lateral):
     """Handle animation step during running state."""
-    # Calculate elapsed time
     try:
         ts = float(start_ts)
         t = time.time() - ts
     except:
         t = n_intervals / DISPLAY_HZ
     
-    # Calculate car position
     car_x = START_X + speed_ms * t
     
-    # Check if trip is finished
     if speed_ms > 0 and car_x >= END_X:
         style = {
             'position': 'absolute',
@@ -442,12 +469,10 @@ def handle_animation_step(start_ts, n_intervals, speed_ms, source_f, lateral):
             style
         )
     
-    # Calculate observed frequency
     f_obs, v_radial, r = compute_observed_freq(
         source_f, speed_ms, car_x, OBSERVER_X, lateral
     )
     
-    # Update car position on screen
     frac = (car_x - START_X) / TOTAL_DISTANCE
     left_pct = 10 + frac * 80
     
@@ -486,10 +511,10 @@ def doppler_callbacks(app):
                 var audio = document.getElementById('html5-audio-player');
                 if (audio) {
                     audio.play();
-                    return false;  // Enable interval
+                    return false;
                 }
             }
-            return true;  // Keep interval disabled
+            return true;
         }
         """,
         Output('audio-update-interval', 'disabled'),
@@ -508,7 +533,7 @@ def doppler_callbacks(app):
                     audio.currentTime = 0;
                 }
             }
-            return true;  // Disable interval
+            return true;
         }
         """,
         Output('audio-update-interval', 'disabled', allow_duplicate=True),
@@ -547,10 +572,8 @@ def doppler_callbacks(app):
                 return [{'width': '0%', 'height': '100%', 'background': 'linear-gradient(90deg, #667eea 0%, #764ba2 100%)', 'borderRadius': '4px', 'transition': 'width 0.1s linear'}, '0:00', '0:00'];
             }
             
-            // Calculate progress percentage
             var progress = (currentTime / duration) * 100;
             
-            // Format time as M:SS
             function formatTime(seconds) {
                 var mins = Math.floor(seconds / 60);
                 var secs = Math.floor(seconds % 60);
@@ -579,6 +602,22 @@ def doppler_callbacks(app):
         prevent_initial_call=False
     )
     
+    # Client-side callback to force audio reload when src changes
+    app.clientside_callback(
+        """
+        function(src) {
+            var audio = document.getElementById('html5-audio-player');
+            if (audio && src) {
+                audio.load();
+                console.log('Audio reloaded with new source');
+            }
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output('html5-audio-player', 'id'),
+        Input('html5-audio-player', 'src')
+    )
+    
     @app.callback(
         Output('doppler-content', 'children'),
         Input('url', 'pathname'),
@@ -596,151 +635,307 @@ def doppler_callbacks(app):
     @app.callback(
         [
             Output('audio-player-section', 'children'),
-            Output('audio-data-store', 'children')
+            Output('original-audio-store', 'children'),
+            Output('sample-rate-store', 'children')
         ],
         Input('upload-wav', 'contents'),
         State('upload-wav', 'filename')
     )
     def create_audio_player(contents, filename):
-        """Create custom audio player with play/stop controls when file is uploaded."""
+        """Create custom audio player with downsampling controls when file is uploaded."""
         if contents is None:
-            return html.Div(), ""
+            return html.Div(), "", ""
         
         try:
-            # Store the audio data
-            return (
-                dbc.Card([
-                    dbc.CardBody([
-                        html.H4("🎧 Audio Player", style={'marginBottom': '20px', 'color': '#667eea'}),
-                        
-                        # File name display
-                        html.Div([
-                            html.Span("📄 ", style={'fontSize': '20px'}),
-                            html.Span(filename, style={
-                                'fontWeight': '600',
-                                'color': '#333',
-                                'fontSize': '16px'
-                            })
-                        ], style={
-                            'marginBottom': '20px',
-                            'padding': '12px',
-                            'background': '#f8f9fa',
-                            'borderRadius': '8px',
-                            'border': '2px solid #e9ecef'
+            import json
+            
+            # Parse the uploaded audio
+            content_type, content_string = contents.split(',')
+            decoded = base64.b64decode(content_string)
+            sample_rate, audio_data = wavfile.read(io.BytesIO(decoded))
+            
+            # Store original audio as base64 JSON
+            audio_store = {
+                'data': audio_data.tolist(),
+                'sample_rate': int(sample_rate)
+            }
+            
+            audio_json = json.dumps(audio_store)
+            
+            # Generate sample rate options for slider (ABSOLUTE VALUES)
+            max_rate = int(sample_rate)
+            min_rate = 2000  # Minimum 2kHz
+            
+            # Calculate a reasonable step size (e.g., 100 Hz increments)
+            step_size = 100
+            
+            # Create compact audio player with downsampling controls
+            player_layout = dbc.Card([
+                dbc.CardBody([
+                    html.H5("🎧 Audio Player", style={
+                        'marginBottom': '10px',
+                        'color': '#667eea',
+                        'fontSize': '15px',
+                        'fontWeight': '700'
+                    }),
+                    
+                    # File name display
+                    html.Div([
+                        html.Span("📄 ", style={'fontSize': '14px'}),
+                        html.Span(filename, style={
+                            'fontWeight': '600',
+                            'color': '#333',
+                            'fontSize': '11px'
+                        })
+                    ], style={
+                        'marginBottom': '10px',
+                        'padding': '6px',
+                        'background': '#f8f9fa',
+                        'borderRadius': '5px',
+                        'border': '1px solid #e9ecef'
+                    }),
+                    
+                    # DOWNSAMPLING CONTROLS
+                    html.Div([
+                        html.H6("🔬 Aliasing Control", style={
+                            'marginBottom': '8px',
+                            'color': '#e74c3c',
+                            'fontWeight': 'bold',
+                            'fontSize': '13px'
                         }),
                         
-                        # Custom Audio Player
+                        # Slider for sample rate (ABSOLUTE VALUES)
                         html.Div([
-                            # Progress bar container
-                            html.Div([
-                                html.Div(id='audio-progress-bar', style={
-                                    'width': '0%',
-                                    'height': '100%',
-                                    'background': 'linear-gradient(90deg, #667eea 0%, #764ba2 100%)',
-                                    'borderRadius': '4px',
-                                    'transition': 'width 0.1s linear'
-                                })
-                            ], style={
-                                'width': '100%',
-                                'height': '8px',
-                                'background': '#e9ecef',
-                                'borderRadius': '4px',
-                                'marginBottom': '20px',
-                                'overflow': 'hidden',
-                                'cursor': 'pointer'
-                            }, id='audio-progress-container'),
-                            
-                            # Time display
-                            html.Div([
-                                html.Span(id='audio-current-time', children='0:00', style={
-                                    'fontSize': '14px',
-                                    'color': '#666',
-                                    'fontWeight': '600'
-                                }),
-                                html.Span(' / ', style={'color': '#999', 'margin': '0 5px'}),
-                                html.Span(id='audio-total-time', children='0:00', style={
-                                    'fontSize': '14px',
-                                    'color': '#666',
-                                    'fontWeight': '600'
-                                })
-                            ], style={'textAlign': 'center', 'marginBottom': '20px'}),
-                            
-                            # Control buttons
-                            html.Div([
-                                dbc.ButtonGroup([
-                                    dbc.Button(
-                                        html.Span([
-                                            html.I(className="fas fa-play", style={'marginRight': '8px'}),
-                                            "▶ Play"
-                                        ]),
-                                        id='audio-play-btn',
-                                        color="success",
-                                        size="lg",
-                                        style={
-                                            'width': '150px',
-                                            'fontWeight': '600',
-                                            'borderRadius': '8px 0 0 8px'
-                                        }
-                                    ),
-                                    dbc.Button(
-                                        html.Span([
-                                            html.I(className="fas fa-stop", style={'marginRight': '8px'}),
-                                            "■ Stop"
-                                        ]),
-                                        id='audio-stop-btn',
-                                        color="danger",
-                                        size="lg",
-                                        style={
-                                            'width': '150px',
-                                            'fontWeight': '600',
-                                            'borderRadius': '0 8px 8px 0'
-                                        }
-                                    )
-                                ])
-                            ], style={'textAlign': 'center', 'marginBottom': '15px'}),
-                            
-                            # Volume control
-                            html.Div([
-                                html.Label("🔊 Volume", style={
-                                    'fontWeight': '600',
-                                    'marginBottom': '10px',
-                                    'display': 'block',
-                                    'color': '#333',
-                                    'fontSize': '14px'
-                                }),
-                                dcc.Slider(
-                                    id='audio-volume-slider',
-                                    min=0,
-                                    max=100,
-                                    value=80,
-                                    marks={0: '0%', 50: '50%', 100: '100%'},
-                                    tooltip={"placement": "bottom", "always_visible": False}
-                                )
-                            ], style={'marginTop': '20px'}),
-                            
-                            # Hidden HTML5 audio element
-                            html.Audio(
-                                id='html5-audio-player',
-                                src=contents,
-                                style={'display': 'none'}
-                            ),
-                            
-                            # Interval for updating progress
-                            dcc.Interval(
-                                id='audio-update-interval',
-                                interval=100,  # Update every 100ms
-                                disabled=True
+                            dcc.Slider(
+                                id='downsample-slider',
+                                min=min_rate,
+                                max=max_rate,
+                                step=step_size,
+                                value=max_rate,
+                                marks={},
+                                tooltip={"placement": "bottom", "always_visible": True}
                             )
-                        ])
+                        ], style={'marginBottom': '8px'}),
+                        
+                        # Downsample button
+                        dbc.Button(
+                            "⚡ APPLY",
+                            id='downsample-btn',
+                            color="danger",
+                            size="sm",
+                            style={
+                                'width': '100%',
+                                'fontWeight': '700',
+                                'fontSize': '12px',
+                                'borderRadius': '5px',
+                                'marginBottom': '8px'
+                            }
+                        )
+                    ], style={
+                        'padding': '10px',
+                        'background': '#fff5f5',
+                        'borderRadius': '6px',
+                        'border': '2px solid #e74c3c',
+                        'marginBottom': '10px'
+                    }),
+                    
+                    # Custom Audio Player (compact)
+                    html.Div([
+                        # Progress bar
+                        html.Div([
+                            html.Div(id='audio-progress-bar', style={
+                                'width': '0%',
+                                'height': '100%',
+                                'background': 'linear-gradient(90deg, #667eea 0%, #764ba2 100%)',
+                                'borderRadius': '3px',
+                                'transition': 'width 0.1s linear'
+                            })
+                        ], style={
+                            'width': '100%',
+                            'height': '5px',
+                            'background': '#e9ecef',
+                            'borderRadius': '3px',
+                            'marginBottom': '8px',
+                            'overflow': 'hidden'
+                        }),
+                        
+                        # Time display
+                        html.Div([
+                            html.Span(id='audio-current-time', children='0:00', style={'fontSize': '10px', 'color': '#666', 'fontWeight': '600'}),
+                            html.Span(' / ', style={'color': '#999', 'margin': '0 2px', 'fontSize': '10px'}),
+                            html.Span(id='audio-total-time', children='0:00', style={'fontSize': '10px', 'color': '#666', 'fontWeight': '600'})
+                        ], style={'textAlign': 'center', 'marginBottom': '8px'}),
+                        
+                        # Control buttons
+                        html.Div([
+                            dbc.ButtonGroup([
+                                dbc.Button("▶", id='audio-play-btn', color="success", size="sm", style={'fontWeight': '600', 'fontSize': '11px'}),
+                                dbc.Button("■", id='audio-stop-btn', color="danger", size="sm", style={'fontWeight': '600', 'fontSize': '11px'})
+                            ], style={'width': '100%'})
+                        ], style={'marginBottom': '8px'}),
+                        
+                        # Volume control (compact)
+                        html.Div([
+                            html.Label("🔊", style={'fontWeight': '600', 'marginBottom': '4px', 'display': 'block', 'color': '#333', 'fontSize': '10px'}),
+                            dcc.Slider(
+                                id='audio-volume-slider',
+                                min=0,
+                                max=100,
+                                value=80,
+                                marks={0: '0', 100: '100'},
+                                tooltip={"placement": "bottom", "always_visible": False}
+                            )
+                        ]),
+                        
+                        # Hidden HTML5 audio element
+                        html.Audio(id='html5-audio-player', src=contents, style={'display': 'none'}),
+                        
+                        # Interval for updating progress
+                        dcc.Interval(id='audio-update-interval', interval=100, disabled=True)
                     ])
-                ], style={**CARD_STYLE, 'background': 'linear-gradient(145deg, #ffffff 0%, #f8f9fa 100%)'}),
-                contents
-            )
+                ], style={'padding': '12px'})
+            ], style={
+                'boxShadow': '0 2px 4px rgba(0, 0, 0, 0.08)',
+                'borderRadius': '8px',
+                'marginBottom': '12px',
+                'background': 'linear-gradient(145deg, #ffffff 0%, #f8f9fa 100%)',
+                'border': '1px solid #e9ecef'
+            })
+            
+            return player_layout, audio_json, str(sample_rate)
             
         except Exception as e:
             return html.Div([
-                html.P(f"Error loading audio: {str(e)}", style={'color': 'red'})
-            ]), ""
+                html.P(f"Error loading audio: {str(e)}", style={'color': 'red', 'fontSize': '11px'})
+            ]), "", ""
+
+
+    @app.callback(
+        [
+            Output('html5-audio-player', 'src'),
+            Output('waveform-graph', 'figure', allow_duplicate=True)
+        ],
+        Input('downsample-btn', 'n_clicks'),
+        [
+            State('downsample-slider', 'value'),
+            State('original-audio-store', 'children'),
+            State('sample-rate-store', 'children'),
+            State('upload-wav', 'filename'),
+            State('upload-wav', 'contents')
+        ],
+        prevent_initial_call=True
+    )
+    def apply_downsampling(n_clicks, target_sample_rate, audio_json, sample_rate_str, filename, original_contents):
+        """Apply decimation downsampling and update audio player + waveform."""
+        if n_clicks is None or n_clicks == 0:
+            return dash.no_update, dash.no_update
+        
+        try:
+            import json
+            
+            # Load original audio from store
+            audio_store = json.loads(audio_json)
+            original_audio = np.array(audio_store['data'])
+            original_sample_rate = audio_store['sample_rate']
+            
+            # FIX: Check if slider is at maximum - return ORIGINAL signal (both audio playback AND waveform)
+            if target_sample_rate >= original_sample_rate - 100:
+                # Return the ORIGINAL uploaded audio file directly (no processing at all)
+                # This restores BOTH the audio playback and waveform to their original state
+                audio_src = original_contents
+                
+                # Display original waveform in BLUE
+                audio_time = np.arange(len(original_audio)) / float(original_sample_rate)
+                if len(original_audio.shape) > 1:
+                    plot_audio = original_audio[:, 0]
+                else:
+                    plot_audio = original_audio
+                
+                fig = go.Figure()
+                fig.add_trace(go.Scatter(
+                    x=audio_time,
+                    y=plot_audio,
+                    mode='lines',
+                    line=dict(color='#667eea', width=1),
+                    name='Original Signal'
+                ))
+                fig.update_layout(
+                    title=f"Waveform Analysis - Original Signal",
+                    xaxis_title="Time [s]",
+                    yaxis_title="Amplitude",
+                    height=700,
+                    showlegend=True,
+                    margin=dict(l=50, r=30, t=40, b=40),
+                    template="plotly_white",
+                    xaxis=dict(
+                        rangeslider=dict(visible=False),
+                        autorange=True,
+                        constrain='domain'
+                    ),
+                    yaxis=dict(
+                        autorange=True,
+                        constrain='domain'
+                    ),
+                    autosize=True
+                )
+                
+                # Return original audio source (playback) and original waveform (visual)
+                return audio_src, fig
+            else:
+                # Apply DOWNSAMPLING when slider is below maximum
+                final_audio, final_sample_rate = downsample_audio_decimation(
+                    original_audio, 
+                    original_sample_rate, 
+                    target_sample_rate
+                )
+                
+                # Convert to int16 if not already
+                if final_audio.dtype != np.int16:
+                    final_audio = final_audio.astype(np.int16)
+                
+                # Convert downsampled audio to base64 WAV
+                audio_base64 = audio_array_to_base64(final_audio, final_sample_rate)
+                
+                # Display downsampled waveform in RED
+                audio_time = np.arange(len(final_audio)) / float(final_sample_rate)
+                if len(final_audio.shape) > 1:
+                    plot_audio = final_audio[:, 0]
+                else:
+                    plot_audio = final_audio
+                
+                fig = go.Figure()
+                fig.add_trace(go.Scatter(
+                    x=audio_time,
+                    y=plot_audio,
+                    mode='lines',
+                    line=dict(color='red', width=1),
+                    name='Downsampled Signal'
+                ))
+                fig.update_layout(
+                    title=f"Waveform Analysis - Downsampled at {final_sample_rate} Hz",
+                    xaxis_title="Time [s]",
+                    yaxis_title="Amplitude",
+                    height=700,
+                    showlegend=True,
+                    margin=dict(l=50, r=30, t=40, b=40),
+                    template="plotly_white",
+                    xaxis=dict(
+                        rangeslider=dict(visible=False),
+                        autorange=True,
+                        constrain='domain'
+                    ),
+                    yaxis=dict(
+                        autorange=True,
+                        constrain='domain'
+                    ),
+                    autosize=True
+                )
+                
+                # Return downsampled audio source (playback) and downsampled waveform (visual)
+                return audio_base64, fig
+            
+        except Exception as e:
+            return dash.no_update, dash.no_update
 
 
     @app.callback(
@@ -756,7 +951,7 @@ def doppler_callbacks(app):
     )
     def generate_audio(n_clicks, source_freq, speed_input, speed_unit, lateral_offset):
         """Generate Doppler effect audio."""
-        if n_clicks == 0:
+        if n_clicks is None or n_clicks == 0:
             return html.Div()
         
         try:
@@ -798,6 +993,7 @@ def doppler_callbacks(app):
     @app.callback(
         [
             Output('waveform-graph', 'figure'),
+            Output('metrics-display', 'children'),
             Output('file-info', 'children'),
             Output('max-freq', 'children'),
             Output('source-freq-display', 'children')
@@ -808,7 +1004,16 @@ def doppler_callbacks(app):
     def update_detection_output(contents, filename):
         """Process uploaded WAV file and display analysis results."""
         if contents is None:
-            return go.Figure(), "", "", ""
+            return (
+                go.Figure().update_layout(
+                    title="Upload a WAV file to see waveform",
+                    xaxis_title="Time [s]",
+                    yaxis_title="Amplitude",
+                    height=600,
+                    template="plotly_white"
+                ), 
+                html.Div(), "", "", ""
+            )
         
         try:
             # Extract frequency data from WAV
@@ -826,14 +1031,23 @@ def doppler_callbacks(app):
                 x=audio_time,
                 y=audio_data,
                 mode='lines',
-                line=dict(color='blue'),
+                line=dict(color='#667eea', width=1),
                 name='Signal'
             ))
             fig.update_layout(
-                title=f"Waveform of {filename}",
+                title=f"Waveform Analysis",
                 xaxis_title="Time [s]",
                 yaxis_title="Amplitude",
-                height=500
+                height=700,
+                template="plotly_white",
+                margin=dict(l=50, r=30, t=40, b=40),
+                xaxis=dict(
+                    rangeslider=dict(visible=False),
+                    autorange=True
+                ),
+                yaxis=dict(
+                    autorange=True
+                )
             )
             
             # Compute source frequency and predicted velocity
@@ -842,10 +1056,66 @@ def doppler_callbacks(app):
                 freq_at_max_amp
             )
             
-            return fig, "", estimated_velocity_text, estimated_freq_text
+            # Create metrics display
+            metrics_display = dbc.Row([
+                dbc.Col([
+                    html.Div([
+                        html.Div("Predicted Velocity", style={
+                            'fontSize': '11px',
+                            'color': '#888',
+                            'textTransform': 'uppercase',
+                            'marginBottom': '4px',
+                            'fontWeight': '600'
+                        }),
+                        html.Div(estimated_velocity_text, style={
+                            'fontSize': '20px',
+                            'fontWeight': 'bold',
+                            'color': '#e74c3c'
+                        })
+                    ], style={
+                        'padding': '12px',
+                        'background': '#fff5f5',
+                        'borderRadius': '6px',
+                        'textAlign': 'center',
+                        'border': '2px solid #e74c3c'
+                    })
+                ], md=6),
+                
+                dbc.Col([
+                    html.Div([
+                        html.Div("Source Frequency", style={
+                            'fontSize': '11px',
+                            'color': '#888',
+                            'textTransform': 'uppercase',
+                            'marginBottom': '4px',
+                            'fontWeight': '600'
+                        }),
+                        html.Div(estimated_freq_text, style={
+                            'fontSize': '20px',
+                            'fontWeight': 'bold',
+                            'color': '#27ae60'
+                        })
+                    ], style={
+                        'padding': '12px',
+                        'background': '#f0fff4',
+                        'borderRadius': '6px',
+                        'textAlign': 'center',
+                        'border': '2px solid #27ae60'
+                    })
+                ], md=6)
+            ], style={'marginBottom': '10px'})
+            
+            return fig, metrics_display, "", estimated_velocity_text, estimated_freq_text
         
         except Exception as e:
-            return go.Figure(), "", f"Error: {str(e)}", ""
+            error_fig = go.Figure().update_layout(
+                title=f"Error: {str(e)}",
+                xaxis_title="Time [s]",
+                yaxis_title="Amplitude",
+                height=600,
+                template="plotly_white"
+            )
+            return error_fig, html.Div(), "", f"Error: {str(e)}", ""
 
     @app.callback(
         [

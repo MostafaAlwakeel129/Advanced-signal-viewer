@@ -39,8 +39,8 @@ class DataManager:
         self.segments = []
         self.segment_predictions = []
         self.load_data()
-        self.load_model()
-        self.process_segments()
+        # self.load_model() # Deactivated: Will be called by run_diagnosis
+        # self.process_segments() # Deactivated: Will be called by run_diagnosis
 
     def load_data(self, ch_labels=CH_LABELS, verbose=True):
         logger.info("Loading data files...")
@@ -118,3 +118,10 @@ class DataManager:
                 logger.info(f"Seizure detected in segment {seg_idx} (prob: {pred:.3f})")
             else:
                 logger.info(f"Segment {seg_idx} is Normal (prob: {pred:.3f})")
+    
+    def run_diagnosis(self):
+        """Loads model and processes all segments."""
+        logger.info("Starting diagnosis...")
+        self.load_model()
+        self.process_segments()
+        logger.info("Diagnosis complete.")

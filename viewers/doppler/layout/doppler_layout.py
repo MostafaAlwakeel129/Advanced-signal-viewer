@@ -170,125 +170,136 @@ def create_main_layout():
 
 
 def create_detection_layout():
-    """Create the enhanced detection page layout with audio player controls."""
+    """Create the enhanced detection page layout - SINGLE PAGE NO SCROLLING."""
     return dbc.Container([
-        # Page Header
+        # Compact Page Header
         html.Div([
             html.H2(
                 "🔍 Vehicle Speed Estimation & Frequency Analysis",
-                style={'margin': '0', 'color': 'white', 'fontSize': '32px'}
+                style={'margin': '0', 'color': 'white', 'fontSize': '26px', 'fontWeight': '700'}
             ),
             html.P(
-                "Upload a WAV recording to analyze Doppler shift and estimate vehicle speed",
-                style={'margin': '10px 0 0 0', 'opacity': '0.9', 'color': 'white'}
+                "Upload WAV → Analyze Doppler Shift → Estimate Speed",
+                style={'margin': '6px 0 0 0', 'opacity': '0.95', 'color': 'white', 'fontSize': '13px'}
             )
-        ], style={**HEADER_STYLE, 'background': 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'}),
+        ], style={
+            'textAlign': 'center',
+            'background': 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+            'color': 'white',
+            'padding': '15px',
+            'borderRadius': '10px',
+            'marginBottom': '15px',
+            'boxShadow': '0 4px 8px rgba(0, 0, 0, 0.15)'
+        }),
         
-        # Upload Section
-        dbc.Card([
-            dbc.CardBody([
-                html.H4("📁 Audio File Upload", style={'marginBottom': '20px'}),
-                dcc.Upload(
-                    id='upload-wav',
-                    children=html.Div([
-                        html.Div("📤", style={'fontSize': '48px', 'marginBottom': '10px'}),
-                        html.Div("Drag and Drop or ", style={'display': 'inline', 'fontSize': '16px'}),
-                        html.A("Select WAV File", style={'color': '#667eea', 'fontWeight': 'bold', 'fontSize': '16px'}),
-                        html.Div("Supported format: WAV (uncompressed audio)", 
-                                style={'marginTop': '10px', 'fontSize': '12px', 'color': '#888'})
-                    ], style={'textAlign': 'center'}),
-                    style=UPLOAD_STYLE,
-                    multiple=False
-                ),
-            ])
-        ], style=CARD_STYLE),
-        
-        # Audio Player Section
-        html.Div(id='audio-player-section', children=[], style={'marginBottom': '20px'}),
-        
-        # Results Section
-        dbc.Card([
-            dbc.CardBody([
-                html.H4("📊 Analysis Results", style={'marginBottom': '20px'}),
-                
-                # File Info
-                html.Div(id='file-info', style={
-                    'padding': '12px',
-                    'background': '#f8f9fa',
+        # SINGLE ROW LAYOUT - Left: Controls, Right: Graph
+        dbc.Row([
+            # LEFT COLUMN - Upload & Audio Player (35%)
+            dbc.Col([
+                # Upload Section
+                dbc.Card([
+                    dbc.CardBody([
+                        html.H5("📁 Upload Audio", style={
+                            'marginBottom': '10px', 
+                            'color': '#667eea',
+                            'fontSize': '15px',
+                            'fontWeight': '700'
+                        }),
+                        dcc.Upload(
+                            id='upload-wav',
+                            children=html.Div([
+                                html.Div("📤", style={'fontSize': '32px', 'marginBottom': '5px'}),
+                                html.Div("Drop WAV or ", style={'display': 'inline', 'fontSize': '12px'}),
+                                html.A("Browse", style={'color': '#667eea', 'fontWeight': 'bold', 'fontSize': '12px'}),
+                            ], style={'textAlign': 'center'}),
+                            style={
+                                'width': '100%',
+                                'height': '80px',
+                                'lineHeight': '80px',
+                                'borderWidth': '2px',
+                                'borderStyle': 'dashed',
+                                'borderRadius': '8px',
+                                'textAlign': 'center',
+                                'background': 'linear-gradient(145deg, #f8f9fa 0%, #e9ecef 100%)',
+                                'cursor': 'pointer',
+                                'borderColor': '#667eea'
+                            },
+                            multiple=False
+                        ),
+                    ], style={'padding': '12px'})
+                ], style={
+                    'boxShadow': '0 2px 4px rgba(0, 0, 0, 0.08)',
                     'borderRadius': '8px',
-                    'marginBottom': '15px',
-                    'fontSize': '14px'
+                    'marginBottom': '12px',
+                    'background': 'white',
+                    'border': '1px solid #e9ecef'
                 }),
                 
-                # Key Metrics Row
-                dbc.Row([
-                    dbc.Col([
-                        html.Div([
-                            html.Div("Predicted Velocity", style={
-                                'fontSize': '12px',
-                                'color': '#888',
-                                'textTransform': 'uppercase',
-                                'marginBottom': '5px',
-                                'fontWeight': '600'
-                            }),
-                            html.Div(id='max-freq', style={
-                                'fontSize': '28px',
-                                'fontWeight': 'bold',
-                                'color': '#e74c3c'
-                            })
-                        ], style={
-                            'padding': '20px',
-                            'background': '#fff5f5',
-                            'borderRadius': '8px',
-                            'textAlign': 'center',
-                            'border': '2px solid #e74c3c'
-                        })
-                    ], md=6),
-                    
-                    dbc.Col([
-                        html.Div([
-                            html.Div("Predicted Frequency", style={
-                                'fontSize': '12px',
-                                'color': '#888',
-                                'textTransform': 'uppercase',
-                                'marginBottom': '5px',
-                                'fontWeight': '600'
-                            }),
-                            html.Div(id='source-freq-display', style={
-                                'fontSize': '28px',
-                                'fontWeight': 'bold',
-                                'color': '#27ae60'
-                            })
-                        ], style={
-                            'padding': '20px',
-                            'background': '#f0fff4',
-                            'borderRadius': '8px',
-                            'textAlign': 'center',
-                            'border': '2px solid #27ae60'
-                        })
-                    ], md=6)
-                ], style={'marginBottom': '20px'}),
+                # Audio Player Section
+                html.Div(id='audio-player-section', children=[]),
                 
-                # Waveform Graph
-                dcc.Graph(
-                    id='waveform-graph',
-                    config={'displayModeBar': True, 'displaylogo': False},
-                    style={'borderRadius': '8px', 'overflow': 'hidden'}
-                )
-            ])
-        ], style=CARD_STYLE),
+            ], md=4, lg=4, style={'paddingRight': '8px'}),
+            
+            # RIGHT COLUMN - Waveform Graph (65%)
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        # Metrics at top
+                        html.Div(id='metrics-display', style={'marginBottom': '10px'}),
+                        
+                        # Graph
+                        dcc.Graph(
+                            id='waveform-graph',
+                            config={'displayModeBar': True, 'displaylogo': False},
+                            style={'height': '80vh', 'width': '100%'},
+                            figure=go.Figure().update_layout(
+                                title="Upload a WAV file to see waveform",
+                                xaxis_title="Time [s]",
+                                yaxis_title="Amplitude",
+                                height=700,
+                                template="plotly_white",
+                                margin=dict(l=50, r=30, t=40, b=40)
+                            )
+                        )
+                    ], style={'padding': '12px'})
+                ], style={
+                    'boxShadow': '0 2px 4px rgba(0, 0, 0, 0.08)',
+                    'borderRadius': '8px',
+                    'background': 'white',
+                    'height': '85vh',
+                    'border': '1px solid #e9ecef'
+                })
+            ], md=8, lg=8, style={'paddingLeft': '8px'})
+        ], style={'marginBottom': '10px'}),
         
-        # Hidden storage for audio data
+        # Hidden storage
         html.Div(id='audio-data-store', style={'display': 'none'}),
+        html.Div(id='original-audio-store', style={'display': 'none'}),
+        html.Div(id='sample-rate-store', style={'display': 'none'}),
+        html.Div(id='file-info', style={'display': 'none'}),
+        html.Div(id='max-freq', style={'display': 'none'}),
+        html.Div(id='source-freq-display', style={'display': 'none'}),
         
-        # Back Button
+        # Compact Back Button
         dbc.Button(
-            "← Back to Home",
+            "← Back",
             href="/doppler-viewer",
             color="secondary",
-            style={**BUTTON_STYLE, 'marginTop': '20px'}
+            size="sm",
+            style={
+                'borderRadius': '6px',
+                'fontSize': '12px',
+                'fontWeight': '600',
+                'padding': '6px 16px'
+            }
         )
-    ], fluid=True, style={'padding': '40px', 'background': '#f5f7fa', 'minHeight': '100vh'})
+    ], fluid=True, style={
+        'padding': '20px',
+        'background': '#f5f7fa',
+        'minHeight': '100vh',
+        'maxHeight': '100vh',
+        'overflow': 'hidden'
+    })
 
 
 def create_generation_layout():

@@ -1,5 +1,5 @@
-from dash import Input, Output, State
-import dash
+from dash import Input, Output, State, html
+
 
 
 def register_ui_callbacks(app):
@@ -100,7 +100,6 @@ def register_ui_callbacks(app):
     def update_polar_window_display(window):
         return f"{window:.1f}s"
 
-
     @app.callback(
         [Output("ecg-polar-playing", "data"),
          Output("ecg-polar-play-pause", "children"),
@@ -112,7 +111,6 @@ def register_ui_callbacks(app):
     def toggle_polar_playback(n_clicks, is_playing):
         new_state = not is_playing
         return (True, "⏸ Pause", "warning") if new_state else (False, "▶ Play", "success")
-
 
     @app.callback(
         [Output("ecg-polar-cumulative-data", "data", allow_duplicate=True),
@@ -148,3 +146,208 @@ def register_ui_callbacks(app):
         if mode == 'polar_new':
             return {'display': 'block'}
         return {'display': 'none'}
+
+
+    # === SAMPLING RATE CONTROLS ===
+    @app.callback(
+        Output("ecg-sampling-rate-display", "children"),
+        Input("ecg-sampling-rate-slider", "value")
+    )
+    def update_sampling_rate_display(rate):
+        """Update the sampling rate display"""
+        return f"{rate} Hz"
+
+
+    # === show_aliasing_warning callback ===
+    @app.callback(
+        [Output('ecg-aliasing-warning', 'children'),
+         Output('ecg-aliasing-warning', 'style'),
+         Output("ecg-sampling-rate-display", "style")],
+        Input('ecg-sampling-rate-slider', 'value')
+    )
+    def show_aliasing_warning(sampling_rate):
+        """Show warning/info based on selected sampling rate"""
+
+        # Handle None case
+        if sampling_rate is None:
+            sampling_rate = 100
+
+        nyquist = sampling_rate / 2
+
+        if sampling_rate < 80:
+            # Severe aliasing - RED
+            warning_text = html.Div([
+                html.H6("🔴 SEVERE ALIASING WARNING",
+                        style={'color': '#c0392b', 'marginBottom': '10px'}),
+                html.P([
+                    f"Nyquist frequency: {nyquist}Hz (need ≥40Hz for ECG)",
+                    html.Br(),
+                    f"At {sampling_rate}Hz, you will see significant signal distortion.",
+                    html.Br(),
+                    html.B("Diagnosis accuracy will be severely degraded.")
+                ])
+            ])
+            box_style = {
+                'marginTop': '15px',
+                'padding': '12px',
+                'backgroundColor': '#f8d7da',
+                'borderRadius': '5px',
+                'border': '2px solid #f5c6cb',
+                'display': 'block',
+                'fontSize': '13px'
+            }
+            display_style = {
+                'fontSize': '20px',
+                'color': '#c0392b',
+                'fontWeight': 'bold',
+                'padding': '5px 10px',
+                'backgroundColor': '#f8d7da',
+                'borderRadius': '5px',
+                'display': 'inline-block',
+                'marginTop': '5px'
+            }
+            return warning_text, box_style, display_style
+
+        elif sampling_rate < 100:
+            # Moderate aliasing - YELLOW
+            warning_text = html.Div([
+                html.H6("🟡 ALIASING RISK",
+                        style={'color': '#f39c12', 'marginBottom': '10px'}),
+                html.P([
+                    f"Nyquist frequency: {nyquist}Hz",
+                    html.Br(),
+                    f"Sampling at {sampling_rate}Hz is below the model training rate (100Hz).",
+                    html.Br(),
+                    "You may observe some signal degradation and reduced diagnosis accuracy."
+                ])
+            ])
+            box_style = {
+                'marginTop': '15px',
+                'padding': '12px',
+                'backgroundColor': '#fff3cd',
+                'borderRadius': '5px',
+                'border': '2px solid #ffc107',
+                'display': 'block',
+                'fontSize': '13px'
+            }
+            display_style = {
+                'fontSize': '20px',
+                'color': '#f39c12',
+                'fontWeight': 'bold',
+                'padding': '5px 10px',
+                'backgroundColor': '#fff3cd',
+                'borderRadius': '5px',
+                'display': 'inline-block',
+                'marginTop': '5px'
+            }
+            return warning_text, box_style, display_style
+
+        elif sampling_rate == 100:
+            # Optimal - GREEN
+            warning_text = html.Div([
+                html.H6("✅ OPTIMAL SAMPLING RATE",
+                        style={'color': '#27ae60', 'marginBottom': '10px'}),
+                html.P([
+                    "This is the model's training sampling rate.",
+                    html.Br(),
+                    "Signal quality is optimal and diagnosis will be most accurate."
+                ])
+            ])
+            box_style = {
+                'marginTop': '15px',
+                'padding': '12px',
+                'backgroundColor': '#d4edda',
+                'borderRadius': '5px',
+                'border': '2px solid #c3e6cb',
+                'display': 'block',
+                'fontSize': '13px'
+            }
+            display_style = {
+                'fontSize': '20px',
+                'color': '#27ae60',
+                'fontWeight': 'bold',
+                'padding': '5px 10px',
+                'backgroundColor': '#d4edda',
+                'borderRadius': '5px',
+                'display': 'inline-block',
+                'marginTop': '5px'
+            }
+            return warning_text, box_style, display_style
+
+        else:  # sampling_rate > 100
+            # High resolution - BLUE
+            warning_text = html.Div([
+                html.H6("🔵 HIGH RESOLUTION MODE",
+                        style={'color': '#3498db', 'marginBottom': '10px'}),
+                html.P([
+                    f"Using {sampling_rate}Hz sampling provides higher signal fidelity.",
+                    html.Br(),
+                    html.B("Note: "),
+                    "For diagnosis, the signal will be resampled to 100Hz (model training rate).",
+                    html.Br(),
+                    "This may result in slightly lower accuracy than native 100Hz."
+                ])
+            ])
+            box_style = {
+                'marginTop': '15px',
+                'padding': '12px',
+                'backgroundColor': '#d1ecf1',
+                'borderRadius': '5px',
+                'border': '2px solid #bee5eb',
+                'display': 'block',
+                'fontSize': '13px'
+            }
+            display_style = {
+                'fontSize': '20px',
+                'color': '#3498db',
+                'fontWeight': 'bold',
+                'padding': '5px 10px',
+                'backgroundColor': '#d1ecf1',
+                'borderRadius': '5px',
+                'display': 'inline-block',
+                'marginTop': '5px'
+            }
+            return warning_text, box_style, display_style
+
+
+    @app.callback(
+        Output("ecg-xor-speed-display", "children"),
+        Input("ecg-xor-speed", "value")
+    )
+    def update_xor_speed_display(speed):
+        return f"{speed:.1f}x"
+
+
+    @app.callback(
+        [Output("ecg-xor-playing", "data", allow_duplicate=True),
+         Output("ecg-xor-play-pause", "children"),
+         Output("ecg-xor-play-pause", "color")],
+        Input("ecg-xor-play-pause", "n_clicks"),
+        State("ecg-xor-playing", "data"),
+        prevent_initial_call=True
+    )
+    def toggle_xor_playback(n_clicks, is_playing):
+        new_state = not is_playing
+        return (True, "⏸ Pause", "warning") if new_state else (False, "▶ Play", "success")
+
+
+    @app.callback(
+        Output("ecg-xor-current-step", "data"),
+        Input("ecg-xor-reset", "n_clicks"),
+        prevent_initial_call=True
+    )
+    def reset_xor_continuous(n_clicks):
+        return 0
+
+
+    # === XOR Mode Controls Visibility ===
+    @app.callback(
+        [Output('ecg-xor-continuous-controls', 'style'),
+         Output('ecg-xor-static-controls', 'style')],
+        Input('ecg-xor-mode', 'value')
+    )
+    def toggle_xor_mode_controls(xor_mode):
+        if xor_mode == 'continuous':
+            return {'display': 'block'}, {'display': 'none'}
+        else:
+            return {'display': 'none'}, {'display': 'block'}

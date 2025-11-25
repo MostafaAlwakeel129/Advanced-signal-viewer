@@ -1,16 +1,22 @@
-
 import zipfile
 import pandas as pd
 
 # Data paths
-DATA_PATH = "viewers/ecg/data&model/data_specific_records.npz"
-MODEL_PATH = "viewers/ecg/data&model/model02.keras"
-zip_path = "viewers/ecg/data&model/data_2.zip"
 
+DATA_PATH_500HZ = "viewers/ecg/data&model/data_specific_records_500hz.npz"
+MODEL_PATH = "viewers/ecg/data&model/model02.keras"
+SCALER_PATH = "viewers/ecg/data&model/scaler.pkl"  # or scaler.joblib
 
 # Signal processing parameters
-SAMPLING_FREQUENCY = 100  # Hz
+SAMPLING_FREQUENCY = 100  # Hz (default)
 STATIC_DURATION = 10  # seconds
+
+# Downsampling parameters - NEW
+DOWNSAMPLING_ENABLED = True
+DOWNSAMPLING_MIN_RATE = 25  # Hz (minimum sampling rate)
+DOWNSAMPLING_MAX_RATE = 500  # Hz (maximum sampling rate)
+DOWNSAMPLING_DEFAULT_RATE = 100  # Hz (default = original model rate)
+DOWNSAMPLING_STEP = 25  # Hz (slider step)
 
 # Continuous Viewer parameters
 CONTINUOUS_DEFAULT_WINDOW = 6  # seconds visible (default zoom level)
@@ -50,9 +56,9 @@ PHASE_SPACE_MIN_COUNT_DISPLAY = 1  # Minimum occurrence count to display
 # Colormap options for 2D plots
 AVAILABLE_COLORMAPS = [
     'Viridis', 'Plasma', 'Inferno', 'Magma', 'Cividis',
-    'Blues', 'Reds', 'Greens', 'Purples', 'Oranges',
-    'Hot', 'Cool', 'Rainbow', 'Jet', 'Turbo',
-    'Electric', 'Portland', 'Picnic'
+    # 'Blues', 'Reds', 'Greens', 'Purples', 'Oranges',
+    # 'Hot', 'Cool', 'Rainbow', 'Jet', 'Turbo',
+    # 'Electric', 'Portland', 'Picnic'
 ]
 DEFAULT_COLORMAP = 'Viridis'
 
@@ -76,3 +82,10 @@ DEFAULT_XOR_CHANNEL_1 = 0
 DEFAULT_XOR_CHANNEL_2 = 1
 DEFAULT_PHASE_SPACE_CHANNEL_1 = 0
 DEFAULT_PHASE_SPACE_CHANNEL_2 = 11
+
+
+# Add to your config.py
+XOR_CONTINUOUS_DEFAULT_SPEED = 1.0
+XOR_CONTINUOUS_MIN_SPEED = 0.1
+XOR_CONTINUOUS_MAX_SPEED = 5.0
+XOR_CONTINUOUS_UPDATE_INTERVAL = 100  # ms

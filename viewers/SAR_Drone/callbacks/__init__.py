@@ -1,4 +1,4 @@
-from .app_callbacks import register_SAR_drone_callback
+from .sar_drone_callbacks import register_SAR_drone_callback
 
 def register_all_callback_eeg(app):
 

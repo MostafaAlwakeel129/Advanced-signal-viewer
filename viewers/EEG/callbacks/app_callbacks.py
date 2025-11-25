@@ -10,6 +10,7 @@ import zipfile
 from dash.exceptions import PreventUpdate
 from viewers.EEG.Data_helper import *
 from viewers.EEG.visualize_utils import *
+# This import brings 'custom_styles' (dict) and 'app_layout' (func) into scope
 from viewers.EEG.layout.app_layout import *
 
 
@@ -18,19 +19,29 @@ from viewers.EEG.layout.app_layout import *
 # -----------------------
 def app_callbacks(app):
     @app.callback(
-        [Output('output-message', 'children'),
+        [Output('upload-output-message', 'children'),
+         Output('upload-output-message', 'style'),
+         Output('diagnose-button', 'style'),
          Output('data-loaded', 'data'),
          Output('signal-duration', 'data'),
-         Output('segment-dropdown', 'options'),
-         Output('segment-dropdown', 'value')],
+         Output('max-segments', 'data')],
         [Input('upload-data', 'contents'),
-         Input('upload-data', 'filename')]
+         Input('upload-data', 'filename')],
+        [State('upload-data', 'filename')]
     )
-    def process_uploaded_files(contents, filename):
+    def process_uploaded_files(contents, filename, state_filename):
+        # 'custom_styles' is read from the global scope, no 'global' keyword needed
         global data_manager, plot_generator
+        
+        # REMOVED: The problematic line:
+        # custom_styles = app_layout.custom_styles
+        
+        # Default styles (hidden)
+        msg_style = {'display': 'none'}
+        btn_style = {'display': 'none'}
 
         if contents is None:
-            return html.Div("No files uploaded yet.", style={'color': '#7f8c8d'}), False, 0, [], None
+            return html.Div("No files uploaded yet.", style={'color': '#7f8c8d'}), msg_style, btn_style, False, 0, 0
 
         _, content_string = contents.split(',')
         decoded = base64.b64decode(content_string)
@@ -50,9 +61,12 @@ def app_callbacks(app):
                     if f.endswith(".edf"):
                         edf_file = os.path.join(tmpdir, f)
 
+                # 'custom_styles' is now correctly read from the global scope
+                msg_style = {**custom_styles['outputCard'], 'display': 'block'}
+
                 if edf_file is None:
                     return html.Div("No EDF file found in the archive.",
-                                    style={'color': '#e74c3c'}), False, [], [], None
+                                    style={'color': '#e74c3c'}), msg_style, btn_style, False, 0, 0
 
                 # Initialize global instances
                 data_manager = DataManager(edf_file)
@@ -61,36 +75,85 @@ def app_callbacks(app):
                 # Calculate signal duration
                 signal_duration = data_manager.total_samples / data_manager.original_sfreq
 
-                # Create segment dropdown options
-                segment_options = [
-                    {
-                        'label': f"Segment {i} ({s['start_time']:.1f}-{s['end_time']:.1f}s) - {'SEIZURE' if data_manager.segment_predictions[i]['is_seizure'] else 'Normal'}",
-                        'value': i
-                    }
-                    for i, s in enumerate(data_manager.segments)
-                ]
-
-                # Count seizures
-                seizure_count = sum(1 for p in data_manager.segment_predictions if p['is_seizure'])
-
-                return html.Div([
+                # 'custom_styles' is now correctly read from the global scope
+                btn_style = {**custom_styles['button'], 'marginTop': '10px', 'width': '100%', 'display': 'block'}
+                
+                message = html.Div([
                     html.P(f"✅ EDF file processed: {os.path.basename(edf_file)}", style={'color': '#27ae60'}),
-                    html.P(f"📊 Total segments: {data_manager.n_segments}", style={'color': '#3498db'}),
                     html.P(f"⏱️ Signal duration: {signal_duration:.1f} seconds", style={'color': '#3498db'}),
-                    html.P(f"⚠️ Seizures detected: {seizure_count}/{data_manager.n_segments}",
-                           style={'color': '#e74c3c' if seizure_count > 0 else '#27ae60'})
-                ]), True, signal_duration, segment_options, 0
+                    html.P(f"📊 Total segments: {data_manager.n_segments}", style={'color': 'black'}),
+                    html.P("Ready to diagnose. Press the button below.", style={'color': 'black'})
+                ])
+
+                return message, msg_style, btn_style, True, signal_duration, data_manager.n_segments
+
+    @app.callback(
+        [Output('diagnosis-output-message', 'children'),
+         Output('diagnosis-output-message', 'style'),
+         Output('segment-dropdown', 'options'),
+         Output('segment-dropdown', 'value'),
+         Output('diagnosis-complete', 'data')],
+        [Input('diagnose-button', 'n_clicks')],
+        [State('data-loaded', 'data')]
+    )
+    def run_diagnosis(n_clicks, data_loaded):
+        global data_manager, plot_generator
+        
+        if n_clicks == 0 or not data_loaded:
+            raise PreventUpdate
+
+        # Run the diagnosis
+        data_manager.run_diagnosis()
+        
+        # Create segment dropdown options
+        segment_options = [
+            {
+                'label': f"Segment {i} ({s['start_time']:.1f}-{s['end_time']:.1f}s) - {'SEIZURE' if data_manager.segment_predictions[i]['is_seizure'] else 'Normal'}",
+                'value': i
+            }
+            for i, s in enumerate(data_manager.segments)
+        ]
+
+        # Count seizures
+        seizure_count = sum(1 for p in data_manager.segment_predictions if p['is_seizure'])
+
+        message = html.Div([
+            html.P(f"🩺 Diagnosis Complete.", style={'color': '#27ae60'}),
+            html.P(f"⚠️ Seizures detected: {seizure_count}/{data_manager.n_segments}",
+                   style={'color': '#e74c3c' if seizure_count > 0 else '#27ae60'})
+        ])
+        
+        # REMOVED: The problematic and unnecessary check:
+        # if 'custom_styles' not in globals():
+        #      custom_styles = app_layout.custom_styles
+
+        # 'custom_styles' is now correctly read from the global scope
+        style = {**custom_styles['outputCard'], 'marginTop': '10px', 'display': 'block'}
+
+        return message, style, segment_options, 0, True
+
 
     @app.callback(
         Output("summary-plot", "figure"),
-        Input("data-loaded", "data")
+        Input("diagnosis-complete", "data"), # Triggered by diagnosis completion
+        State("data-loaded", "data") # Check if data is loaded
     )
-    def update_summary(data_loaded):
+    def update_summary(diagnosis_complete, data_loaded):
         global plot_generator
 
-        if data_loaded and plot_generator:
+        if data_loaded and diagnosis_complete and plot_generator:
             return plot_generator.create_summary_plot()
         return {}
+
+    # Continuous Playback Interval Speed Control
+    @app.callback(
+        Output('interval-component', 'interval'),
+        Input('playback-speed', 'value')
+    )
+    def update_playback_interval(speed):
+        # Convert speed to interval (slower speed = longer interval)
+        # Base interval is 1000ms at 1x speed
+        return int(1000 / speed)
 
     @app.callback(
         [Output('interval-component', 'disabled'),
@@ -123,15 +186,14 @@ def app_callbacks(app):
         [State('playback-state', 'data'),
          State('window-start', 'value'),
          State('window-length', 'value'),
-         State('playback-speed', 'value'),
          State('signal-duration', 'data')]
     )
-    def update_playback_position(n, state, current_start, window_length, speed, duration):
+    def update_playback_position(n, state, current_start, window_length, duration):
         if not state['playing'] or n is None:
             raise PreventUpdate
 
-        # Move window forward based on playback speed
-        new_start = current_start + speed
+        # Move window forward by 1 second (interval handles speed multiplier)
+        new_start = current_start + 1
 
         # Loop back to beginning if we reach the end
         if new_start + window_length > duration:
@@ -144,13 +206,14 @@ def app_callbacks(app):
         [Input("continuous-channel", "value"),
          Input("window-start", "value"),
          Input("window-length", "value"),
-         Input("data-loaded", "data")]
+         Input("data-loaded", "data"),
+         Input("sampling-rate","value")]
     )
-    def update_continuous_viewer(channel_idx, window_start, window_length, data_loaded):
+    def update_continuous_viewer(channel_idx, window_start, window_length, data_loaded,sampling_rate):
         global plot_generator
 
         if data_loaded and plot_generator:
-            return plot_generator.create_continuous_viewer(channel_idx, window_start, window_length)
+            return plot_generator.create_continuous_viewer(channel_idx, window_start, window_length,sampling_rate)
         return {}
 
     @app.callback(
@@ -163,7 +226,9 @@ def app_callbacks(app):
         global plot_generator
 
         if data_loaded and plot_generator and segment_idx is not None:
-            return plot_generator.create_segment_plots(segment_idx, channel_idx)
+            # Check if predictions are available
+            if len(data_manager.segment_predictions) > 0:
+                 return plot_generator.create_segment_plots(segment_idx, channel_idx)
         return {}
 
     @app.callback(
@@ -173,24 +238,91 @@ def app_callbacks(app):
          Input("data-loaded", "data"),
          Input("ecg-colormap-select", "value")]
     )
-    def update_crp(ch1_idx, ch2_idx, data_loaded,color):
+    def update_crp(ch1_idx, ch2_idx, data_loaded, color):
         global plot_generator
 
         if data_loaded and plot_generator:
-            return plot_generator.create_crp_plot(ch1_idx, ch2_idx,color)
+            return plot_generator.create_crp_plot(ch1_idx, ch2_idx, color)
         return {}
     
+    # XOR Graph Playback Control
     @app.callback(
-    Output("xor-graph", "figure"),
-    [Input("xor-channel", "value"),
-    Input("chunk-width", "value"),
-    Input("Time","value"),
-    Input("threshold","value"),
-    Input("data-loaded", "data")]
+        [Output('xor-interval-component', 'disabled'),
+        Output('xor-playback-state', 'data')],
+        [Input('xor-play-button', 'n_clicks'),
+        Input('xor-pause-button', 'n_clicks')],
+        [State('xor-playback-state', 'data')]
     )
-    def update_xor_graph(channel_idx, chunk_width, Time, threshold, data_loaded):
+    def control_xor_playback(play_clicks, pause_clicks, state):
+        ctx = dash.callback_context
+        if not ctx.triggered:
+            return True, state
+
+        button_id = ctx.triggered[0]['prop_id'].split('.')[0]
+
+        if button_id == 'xor-play-button':
+            state['playing'] = True
+            # Start from segment 1 (to show XOR between 0 and 1)
+            if state.get('current_segment', 0) == 0:
+                state['current_segment'] = 1
+            return False, state
+        elif button_id == 'xor-pause-button':
+            state['playing'] = False
+            return True, state
+
+        return True, state
+
+    # XOR Graph Segment Advancement
+    @app.callback(
+        Output('xor-playback-state', 'data', allow_duplicate=True),
+        [Input('xor-interval-component', 'n_intervals')],
+        [State('xor-playback-state', 'data'),
+        State('max-segments', 'data')],
+        prevent_initial_call=True
+    )
+    def advance_xor_segment(n, state, max_segments):
+        if not state['playing'] or n is None or max_segments == 0:
+            raise PreventUpdate
+
+        # Move to next segment
+        current_seg = state['current_segment']
+        next_seg = current_seg + 1
+
+        # Loop back to segment 1 (not 0) if we reach the end
+        if next_seg >= max_segments:
+            next_seg = 1
+
+        state['current_segment'] = next_seg
+        return state
+
+    # XOR Graph Update based on interval speed
+    @app.callback(
+        Output('xor-interval-component', 'interval'),
+        Input('xor-speed', 'value')
+    )
+    def update_xor_interval(speed):
+        # Convert speed to interval (slower speed = longer interval)
+        # Base interval is 1000ms at 1x speed
+        return int(1000 / speed)
+
+    # XOR Graph Rendering
+    @app.callback(
+        Output("xor-graph", "figure"),
+        [Input("xor-channel", "value"),
+        Input("xor-threshold", "value"),
+        Input("xor-playback-state", "data"),
+        Input("data-loaded", "data")]
+    )
+    def update_xor_graph(channel_idx, threshold, xor_state, data_loaded):
         global plot_generator
         
-        if data_loaded and plot_generator and chunk_width:
-            return plot_generator.create_xor_graph(channel_idx, chunk_width,Time,threshold)
+        if data_loaded and plot_generator:
+            # Check if segments are loaded (which happens after diagnosis)
+            if len(data_manager.segments) > 0:
+                current_segment = xor_state.get('current_segment', 0)
+                return plot_generator.create_continuous_xor_graph(
+                    channel_idx, 
+                    current_segment, 
+                    threshold
+                )
         return {}

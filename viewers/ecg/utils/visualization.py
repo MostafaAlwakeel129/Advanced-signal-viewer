@@ -5,7 +5,6 @@ from viewers.ecg.utils.signal_processing import compute_phase_space_occurrences
 from viewers.ecg.config import PHASE_SPACE_MIN_COUNT_DISPLAY
 
 
-
 ECG_LEAD_NAMES = ['I', 'II', 'III', 'aVR', 'aVL', 'aVF', 'V1', 'V2', 'V3', 'V4', 'V5', 'V6']
 
 def get_lead_name(lead_index):
@@ -61,7 +60,6 @@ def create_continuous_plot(signal_window, t, selected_channels, record_index,
         go.Figure: Plotly figure object
     """
 
-
     num_channels = len(selected_channels)
     if num_channels == 0:
         return go.Figure()
@@ -102,7 +100,8 @@ def create_continuous_plot(signal_window, t, selected_channels, record_index,
         margin=dict(l=60, r=30, t=80, b=50),
         plot_bgcolor='#f8f9fa',
         paper_bgcolor='white',
-        hovermode='x unified'
+        hovermode='x unified',
+        uirevision='continuous'
     )
 
     # Update x-axis (only for bottom subplot)
@@ -324,7 +323,6 @@ def create_polar_new_plot(signal_window, t, channel, record_index, start_idx, en
                 range=[0, max(r) * 1.1] if len(r) > 0 else [0, 1]
             ),
             angularaxis=dict(
-              #  title="Time",
                 visible=True,
                 rotation=90,
                 direction="counterclockwise"
@@ -332,7 +330,6 @@ def create_polar_new_plot(signal_window, t, channel, record_index, start_idx, en
         ),
         height=550,
         showlegend=False,
-        # margin=dict(l=50, r=50, t=100, b=50)
     )
 
     return fig, cumulative_data
@@ -404,7 +401,6 @@ def create_phase_space_plot_with_colormap(signal_window, channel_1, channel_2, r
     title = (f"ECG Record {record_index} - Phase Space Recurrence<br>"
              f"Lead {channel_1 + 1} vs Lead {channel_2 + 1} | "
              f"Colormap: {colormap} | {start_idx / fs:.1f}-{end_idx / fs:.1f}s")
-
     fig.update_layout(
         title=title,
         xaxis=dict(
@@ -412,7 +408,9 @@ def create_phase_space_plot_with_colormap(signal_window, channel_1, channel_2, r
             showgrid=True,
             gridcolor='lightgray',
             zeroline=True,
-            zerolinecolor='gray'
+            zerolinecolor='gray',
+            scaleanchor="y",
+            scaleratio=1
         ),
         yaxis=dict(
             title=f"Lead {channel_2 + 1} Amplitude [mV]",
@@ -427,7 +425,6 @@ def create_phase_space_plot_with_colormap(signal_window, channel_1, channel_2, r
         showlegend=False,
         hovermode='closest'
     )
-
     return fig
 
 
